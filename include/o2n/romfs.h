@@ -195,7 +195,7 @@ int o2n_romfs_pack_next(const uint8_t *d, size_t len, O2nRomfsPackIndex *ix,
 #define O2N_ROVL_ENTRY 0x140u
 #define O2N_ROVL_PATH 0x100u
 #define O2N_ROVL_CHECK 4096u
-#define O2N_ROVL_MAX 256u
+#define O2N_ROVL_MAX 4096u
 
 typedef struct {
     char path[O2N_ROVL_PATH];

@@ -2996,15 +2996,19 @@ static bool sm_absent(O2nIpcCall *c, void *msg, size_t cap)
     for (unsigned k = 0; k < O2N_ARRAY_SIZE(k_s2_only_services); k++) {
         absent |= o2n_strcmp(c->sm_name, k_s2_only_services[k]) == 0;
     }
-    if (!absent || !c->req.tipc || cap < 12) {
+    if (!absent || !c->req.tipc || cap < 20) {
         return false;
     }
-    /* A TIPC reply: the request's type, one data word (the result), no handles. */
+    /* A TIPC reply: the request's type, one move handle (0, none), one data
+       word (the result). The layout is that of a reply with a handle: an SDK
+       may read both at fixed places without looking at the header, and would
+       take what is left of the request there for a success and a handle. */
     uint8_t *b = (uint8_t *)msg;
-    o2n_memset(b, 0, 12);
+    o2n_memset(b, 0, 20);
     o2n_wr32(b, c->req.type);
-    o2n_wr32(b + 4, 1);
-    o2n_wr32(b + 8, SM_RC_NOT_REGISTERED);
+    o2n_wr32(b + 4, 0x80000001u); /* special header, one data word */
+    o2n_wr32(b + 8, 1u << 5);     /* one move handle */
+    o2n_wr32(b + 16, SM_RC_NOT_REGISTERED);
     O2N_INFO("ipc sm: \"%s\" is a Switch 2 service a Switch 1 lacks; answered NotRegistered "
              "(0x%x) at once instead of waiting in sm",
              c->sm_name, SM_RC_NOT_REGISTERED);

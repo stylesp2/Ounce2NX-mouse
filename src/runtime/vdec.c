@@ -610,6 +610,14 @@ static uint32_t hk_event(void **out, void *t)
     return d ? 0 : O2N_VD_RC_BAD_ARG;
 }
 
+/* The older SDK's form, which returns the event. */
+static void *hk_event_of(void *t)
+{
+    void *e = NULL;
+    hk_event(&e, t);
+    return e;
+}
+
 /* One packet: copied into the decoder's queue, and the call returns, as the
    SDK's does. A refusal (O2N_VD_RC_BUSY) is the decoder's defined answer;
    nn::movie's player turns it into its own retry code. */
@@ -1316,6 +1324,35 @@ static void hk_spt_destroy(void *e)
       "S0_18EncryptionPropertyEPKvmNS_8TimeSpanEb", hk_submit_encrypted, true) \
     X("_ZN2nn6syncpt3sdk21TryWaitSyncPointEventEPKNS1_18SyncPointEventTypeE" \
       "", hk_spt_trywait, true) \
+    /* An older SDK's names (g_o2n_vdec_alt). */ \
+    X("_ZN2nn5codec36InitializeVp9DecoderByTransferMemoryEPNS0_14Vp9DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeE", \
+      hk_init_vp9_work, true) \
+    X("_ZN2nn5codec34InitializeVp9DecoderByRemoteMemoryEPNS0_14Vp9DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeE", \
+      hk_init_vp9, true) \
+    X("_ZN2nn5codec33GetVp9DecoderSubmissionReadyEventEPNS0_14Vp9DecoderTypeE", \
+      hk_event_of, true) \
+    X("_ZN2nn5codec36InitializeVp8DecoderByTransferMemoryEPNS0_14Vp8DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeE", \
+      hk_init_vp8_work, true) \
+    X("_ZN2nn5codec34InitializeVp8DecoderByRemoteMemoryEPNS0_14Vp8DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeE", \
+      hk_init_vp8, true) \
+    X("_ZN2nn5codec33GetVp8DecoderSubmissionReadyEventEPNS0_14Vp8DecoderTypeE", \
+      hk_event_of, true) \
+    X("_ZN2nn5codec36InitializeAv1DecoderByTransferMemoryEPNS0_14Av1DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeE", \
+      hk_init_unsupported, true) \
+    X("_ZN2nn5codec34InitializeAv1DecoderByRemoteMemoryEPNS0_14Av1DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeE", \
+      hk_init_unsupported, true) \
+    X("_ZN2nn5codec33GetAv1DecoderSubmissionReadyEventEPNS0_14Av1DecoderTypeE", \
+      hk_event_of, true) \
+    X("_ZN2nn5codec37InitializeH264DecoderByTransferMemoryEPNS0_15H264DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeEPKvm", \
+      hk_init_unsupported, true) \
+    X("_ZN2nn5codec35InitializeH264DecoderByRemoteMemoryEPNS0_15H264DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeEPKvm", \
+      hk_init_unsupported, true) \
+    X("_ZN2nn5codec34GetH264DecoderSubmissionReadyEventEPNS0_15H264DecoderTypeE", \
+      hk_event_of, true) \
+    X("_ZN2nn5codec25MakeDecodeImagePreferenceEttNS0_24VideoDecoderOutputFormatENS0_15ImageTilingModeE", \
+      hk_pref, true) \
+    X("_ZN2nn5codec26InitializeDecoderImagePoolEPNS0_25VideoDecoderImagePoolTypeEPvmRKNS0_27VideoDecoderImagePreferenceEj", \
+      hk_pool_init, true) \
 
 
 #define X_DEF(n, f, o) {n, FN(f)},
@@ -1323,6 +1360,27 @@ static void hk_spt_destroy(void *e)
 
 const O2nHookDef g_o2n_vdec_hooks[] = {VD_HOOKS(X_DEF)};
 const bool g_o2n_vdec_hook_optional[] = {VD_HOOKS(X_OPT)};
+/* Required functions that an older SDK has under another name or not at all:
+   {name, what stands in for it}. */
+const char *const g_o2n_vdec_alt[][2] = {
+#define VD_ALT_INIT \
+    "_ZN2nn5codec36InitializeVp9DecoderByTransferMemoryEPNS0_14Vp9DecoderTypeEPvmmttj" \
+    "NS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeE"
+    {"_ZN2nn5codec20InitializeVp9DecoderEPNS0_14Vp9DecoderTypeEPvmmttjNS0_23VideoDecoderInpu"
+     "tFormatENS0_24VideoDecoderOutputFormatE", VD_ALT_INIT},
+    {"_ZN2nn5codec20InitializeVp9DecoderEPNS0_14Vp9DecoderTypeEmttjNS0_23VideoDecoderInputFo"
+     "rmatENS0_24VideoDecoderOutputFormatE", VD_ALT_INIT},
+    {"_ZN2nn5codec29CalculateVp9DecoderWorkBufferEPmS1_mtt", VD_ALT_INIT},
+    {"_ZN2nn5codec25MakeDecodeImagePreferenceEttNS0_24VideoDecoderOutputFormatENS0_9CodecMod"
+     "eE", "_ZN2nn5codec25MakeDecodeImagePreferenceEttNS0_24VideoDecoderOutputFormatENS0_15Im"
+     "ageTilingModeE"},
+    {"_ZN2nn5codec26InitializeDecoderImagePoolEPNS0_25VideoDecoderImagePoolTypeEPvmRKNS0_27V"
+     "ideoDecoderImagePreferenceEjNS0_9CodecModeE", "_ZN2nn5codec26InitializeDecoderImagePool"
+     "EPNS0_25VideoDecoderImagePoolTypeEPvmRKNS0_27VideoDecoderImagePreferenceEj"},
+    {"_ZN2nn5codec33GetVp9DecoderSubmissionReadyEventEPPNS_2os15SystemEventTypeEPNS0_14Vp9De"
+     "coderTypeE", "_ZN2nn5codec33GetVp9DecoderSubmissionReadyEventEPNS0_14Vp9DecoderTypeE"},
+};
+const uint32_t g_o2n_vdec_alt_count = O2N_ARRAY_SIZE(g_o2n_vdec_alt);
 const uint32_t g_o2n_vdec_hook_count = O2N_ARRAY_SIZE(g_o2n_vdec_hooks);
 _Static_assert(O2N_ARRAY_SIZE(g_o2n_vdec_hooks) == O2N_ARRAY_SIZE(g_o2n_vdec_hook_optional),
                "one flag per hook");

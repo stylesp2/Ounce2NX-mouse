@@ -1,4 +1,6 @@
 #include "o2n/gfx.h"
+#include "o2n/audiostream.h"
+#include "o2n/hwopus.h"
 #include "o2n/s2only.h"
 
 #include <switch/types.h>
@@ -1157,6 +1159,92 @@ const O2nHookDef g_o2n_gfx_hooks[] = {
     {"_ZN2nn2pl21GetBuiltInFontDataSetEPiPNS0_17BuiltInFontDataNxEPKNS0_17BuiltInFontTypeNxEiNS_"
      "8settings12LanguageCodeEb",
      FN(o2n_s2_pl_get_builtin_font_set_nx)},
+    /* The Switch 2's wrist strap guide, which the Switch 1's controller applet
+       cannot show (s2only.c). */
+    {"_ZN2nn3hid24ShowControllerStrapGuideERKNS0_13StrapGuideArgE", FN(o2n_s2_hid_strap_guide)},
+    /* nn::audio virtual devices and streams, through auddmg:u (s2only.c). */
+    {"_ZN2nn5audio24ListVirtualOutputDevicesEPNS0_15AudioDeviceNameEi",
+     FN(o2n_s2_audio_list_outputs)},
+    {"_ZN2nn5audio23ListVirtualInputDevicesEPNS0_15AudioDeviceNameEi",
+     FN(o2n_s2_audio_list_inputs)},
+    {"_ZN2nn5audio29GetDefaultVirtualOutputDeviceEPNS0_15AudioDeviceNameE",
+     FN(o2n_s2_audio_default_output)},
+    {"_ZN2nn5audio32GetVirtualOutputDevicePropertiesEPNS0_23VirtualDevicePropertiesERKNS"
+     "0_15AudioDeviceNameE",
+     FN(o2n_s2_audio_no_device)},
+    {"_ZN2nn5audio31GetVirtualInputDevicePropertiesEPNS0_23VirtualDevicePropertiesERKNS0"
+     "_15AudioDeviceNameE",
+     FN(o2n_s2_audio_no_device)},
+    {"_ZN2nn5audio42IsVirtualOutputDeviceStreamFormatSupportedERKNS0_15AudioDeviceNameER"
+     "KNS0_12StreamFormatE",
+     FN(o2n_s2_audio_no_device)},
+    {"_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPNS_2os11SystemEventEPvmRKN"
+     "S0_15AudioDeviceNameERKNS0_12StreamFormatEiiNS_4util10BitFlagSetILi32ENS0_16Output"
+     "StreamFlagEEE",
+     FN(o2n_as_open_event)},
+    {"_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPvmRKNS0_15AudioDeviceNameE"
+     "RKNS0_12StreamFormatEi",
+     FN(o2n_as_open)},
+    {"_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPvmRKNS0_15AudioDeviceNameE"
+     "RKNS0_12StreamFormatEiNS_4util10BitFlagSetILi32ENS0_16OutputStreamFlagEEE",
+     FN(o2n_as_open)},
+    {"_ZN2nn5audio15OpenInputStreamEPNS0_15InputStreamTypeEPvmRKNS0_15AudioDeviceNameERK"
+     "NS0_12StreamFormatEi",
+     FN(o2n_s2_audio_open_input)},
+    /* Its output streams over AudioOut (audiostream.c). */
+    {"_ZN2nn5audio20GetOutputStreamStateEPKNS0_16OutputStreamTypeE", FN(o2n_as_state)},
+    {"_ZN2nn5audio17CloseOutputStreamEPNS0_16OutputStreamTypeE", FN(o2n_as_close)},
+    {"_ZN2nn5audio17StartOutputStreamEPNS0_16OutputStreamTypeE", FN(o2n_as_start)},
+    {"_ZN2nn5audio16StopOutputStreamEPNS0_16OutputStreamTypeE", FN(o2n_as_stop)},
+    {"_ZN2nn5audio33GetOutputStreamCapacityFrameCountEPKNS0_16OutputStreamTypeE",
+     FN(o2n_as_capacity)},
+    {"_ZN2nn5audio29GetOutputStreamFreeFrameCountEPKNS0_16OutputStreamTypeE",
+     FN(o2n_as_free_frames)},
+    {"_ZN2nn5audio31GetOutputStreamFilledFrameCountEPKNS0_16OutputStreamTypeE",
+     FN(o2n_as_filled_frames)},
+    {"_ZN2nn5audio17WriteOutputStreamEPNS0_16OutputStreamTypeEPKvi", FN(o2n_as_write)},
+    {"_ZN2nn5audio19SetOutputStreamGainEPNS0_16OutputStreamTypeEfNS_8TimeSpanE",
+     FN(o2n_as_set_gain)},
+    {"_ZN2nn5audio21GetOutputStreamFormatEPKNS0_16OutputStreamTypeE", FN(o2n_as_format)},
+    {"_ZN2nn5audio25GetOutputStreamStatisticsEPNS0_16OutputStreamTypeEb", FN(o2n_as_stats)},
+    {"_ZN2nn5audio17PurgeOutputStreamEPNS0_16OutputStreamTypeE", FN(o2n_as_purge)},
+    /* nn::codec's hardware Opus decoder with a manager (hwopus.c). */
+    {"_ZN2nn5codec43GetHardwareOpusDecoderManagerWorkBufferSizeEiiNS_8TimeSpanEii",
+     FN(o2n_hwopus_work_size)},
+    {"_ZN2nn5codec36InitializeHardwareOpusDecoderManagerEPNS0_30HardwareOpusDecoderMan"
+     "agerTypeEPNS_2os15SystemEventTypeEiiNS_8TimeSpanEiiPvm",
+     FN(o2n_hwopus_manager_init)},
+    {"_ZN2nn5codec34FinalizeHardwareOpusDecoderManagerEPNS0_30HardwareOpusDecoderManag"
+     "erTypeE",
+     FN(o2n_hwopus_manager_final)},
+    {"_ZN2nn5codec34ExecuteHardwareOpusDecoderDecodingEPNS0_30HardwareOpusDecoderManag"
+     "erTypeE",
+     FN(o2n_hwopus_execute)},
+    {"_ZN2nn5codec46GetHardwareOpusDecoderManagerFreeIoBufferCountEPKNS0_30HardwareOpu"
+     "sDecoderManagerTypeE",
+     FN(o2n_hwopus_free_buffers)},
+    {"_ZN2nn5codec29InitializeHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeEiiNS_"
+     "8TimeSpanEPNS0_30HardwareOpusDecoderManagerTypeE",
+     FN(o2n_hwopus_init)},
+    {"_ZN2nn5codec27FinalizeHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeE",
+     FN(o2n_hwopus_final)},
+    {"_ZN2nn5codec24ResetHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeE",
+     FN(o2n_hwopus_reset)},
+    {"_ZN2nn5codec36EnqueueOpusDataToHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTyp"
+     "eEPmPKvm",
+     FN(o2n_hwopus_enqueue)},
+    {"_ZN2nn5codec48DequeuePcmInterleavedDataFromHardwareOpusDecoderEPNS0_23HardwareOp"
+     "usDecoderTypeEPiPsm",
+     FN(o2n_hwopus_dequeue)},
+    {"_ZN2nn5codec47GetHardwareOpusDecoderWaitingDecodeRequestCountEPKNS0_23HardwareOp"
+     "usDecoderTypeE",
+     FN(o2n_hwopus_waiting)},
+    {"_ZN2nn5codec49GetHardwareOpusDecoderExecutingDecodeRequestCountEPKNS0_23Hardware"
+     "OpusDecoderTypeE",
+     FN(o2n_hwopus_executing)},
+    {"_ZN2nn5codec49GetHardwareOpusDecoderCompletedDecodeRequestCountEPKNS0_23Hardware"
+     "OpusDecoderTypeE",
+     FN(o2n_hwopus_completed)},
 
     /* SDK exports that a game module imports and whose SDK code reaches
        nn::gsv::GetUserSession (the Switch 2 graphics supervisor), found with a

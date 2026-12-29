@@ -168,15 +168,16 @@ $(OFILES_SRC): $(HFILES_BIN)
 # entry, which saves no SIMD register around it.
 GAME_THREAD_OBJS := gate.o ipc.o iface.o gfx.o crash.o log.o util.o romfs.o romfs_io.o dlc.o \
                     commit.o nvn_cmd.o s2only.o gamelog.o zerofill.o spinsleep.o spinlook.o \
-                    heapfree.o freedrop.o freekeep.o misalign.o corenum.o
+                    heapfree.o freedrop.o freekeep.o misalign.o corenum.o hwopus.o
 $(GAME_THREAD_OBJS): CFLAGS += -mgeneral-regs-only -fno-tree-loop-distribute-patterns
 # The NVN entry points (nvn.o, with the format table) run on game threads too,
 # but take floats, so they keep FP registers. They call no libnx or newlib
 # function other than memcpy/memset. The movie
 # decoder's methods (movie.o, with the protocol core and the picture
 # conversion, which uses NEON) likewise, and so do nn::codec's decoder entry
-# points (vdec.o, with their protocol core).
-nvn.o nvn_fmt.o nvn_vmap.o movie.o movie_core.o yuv.o vdec.o vdec_core.o: CFLAGS += -fno-tree-loop-distribute-patterns
+# points (vdec.o, with their protocol core) and the output streams
+# (audiostream.o).
+nvn.o nvn_fmt.o nvn_vmap.o movie.o movie_core.o yuv.o vdec.o vdec_core.o audiostream.o: CFLAGS += -fno-tree-loop-distribute-patterns
 # Graphics hooks log their caller's backtrace from their own frame record.
 gfx.o: CFLAGS += -fno-omit-frame-pointer
 

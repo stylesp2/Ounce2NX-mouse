@@ -34,6 +34,7 @@
 #define RC_OUT_OF_MEMORY 0xD001u   /* kernel OutOfMemory */
 #define RC_INVALID_CURRENT_MEMORY 0xD401u /* kernel InvalidCurrentMemory: range in use */
 #define RC_INVALID_MEMORY_REGION 0xDC01u  /* kernel InvalidMemoryRegion */
+#define RC_INVALID_STATE 0xFA01u          /* kernel InvalidState */
 
 /* Physical memory kept back from the game's view (GetInfo UsedMemorySize).
  * The game sizes its heap as "free minus 1 MiB"; the launcher needs room for
@@ -2209,6 +2210,41 @@ void o2n_gate_dispatch(O2nGateFrame *f, uint64_t game_fp)
     }
 }
 
+/* SetThreadActivity(thread, 1 pause / 0 run). The kernel refuses to pause a
+   thread that is paused already, and the runtime pauses game threads for a
+   few ms at a time (the starvation relief in stall.c, the reclaim). A game
+   whose garbage collector stops its threads just then got InvalidState, on
+   which its SDK aborts. So such a pause is asked for again until the
+   runtime has let the thread go; an error that stays is the game's own. */
+#define PAUSE_STEP_NS 500000ull
+#define PAUSE_WAIT_NS 1000000000ull
+
+static uint32_t g_pause_told;
+
+static void thread_activity(uint64_t *r, const uint64_t *in)
+{
+    o2n_svc_invoke(r, 0x32);
+    if ((uint32_t)r[0] != RC_INVALID_STATE || (uint32_t)in[1] != 1) {
+        return;
+    }
+    const uint64_t t0 = armGetSystemTick();
+    uint64_t ns;
+    do {
+        uint64_t s[8];
+        o2n_memset(s, 0, sizeof(s));
+        s[0] = PAUSE_STEP_NS;
+        o2n_svc_invoke(s, 0x0B);
+        __builtin_memcpy(r, in, 8 * sizeof(uint64_t));
+        o2n_svc_invoke(r, 0x32);
+        ns = armTicksToNs(armGetSystemTick() - t0);
+    } while ((uint32_t)r[0] == RC_INVALID_STATE && ns < PAUSE_WAIT_NS);
+    if (__atomic_fetch_add(&g_pause_told, 1, __ATOMIC_RELAXED) < 8) {
+        O2N_INFO("game SetThreadActivity(0x%x, pause): InvalidState at first, asked again for "
+                 "%lu us -> 0x%x",
+                 (uint32_t)in[0], (unsigned long)(ns / 1000), (uint32_t)r[0]);
+    }
+}
+
 static void dispatch(O2nGateFrame *f, uint64_t game_fp, const uint64_t *in)
 {
     uint32_t n = (uint32_t)f->num & 0xFFFF;
@@ -2498,6 +2534,9 @@ static void dispatch(O2nGateFrame *f, uint64_t game_fp, const uint64_t *in)
             break;
         }
         o2n_svc_invoke(r, 0x1A);
+        break;
+    case 0x32: /* SetThreadActivity */
+        thread_activity(r, in);
         break;
     case 0x1E: /* GetSystemTick */
         o2n_svc_invoke(r, 0x1E);

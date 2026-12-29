@@ -90,3 +90,18 @@ bool o2n_s2_pl_request_load_nx_font(void *work, size_t size);
 bool o2n_s2_pl_get_builtin_font_nx(void *out, uint32_t type, bool flag);
 bool o2n_s2_pl_get_builtin_font_set_nx(int *out_count, void *out, const uint8_t *types,
                                        int count, uint64_t lang_code, bool flag);
+
+/* nn::audio's virtual devices and input streams, which the SDK opens through
+   auddmg:u: there is no device, and none can be opened (output streams:
+   o2n/audiostream.h). Results: 0 is
+   success. A device name is 256 bytes. */
+#define O2N_S2_DEVICE_NAME_BYTES 256u
+#define O2N_S2_AUDIO_RC_NO_DEVICE 0x299u
+int o2n_s2_audio_list_outputs(char *names, int count);
+int o2n_s2_audio_list_inputs(char *names, int count);
+void o2n_s2_audio_default_output(char *name);
+uint32_t o2n_s2_audio_no_device(void);
+uint32_t o2n_s2_audio_open_input(void);
+
+/* nn::hid::ShowControllerStrapGuide(const StrapGuideArg &). */
+void o2n_s2_hid_strap_guide(const void *arg);

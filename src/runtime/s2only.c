@@ -485,3 +485,57 @@ bool o2n_s2_pl_get_builtin_font_set_nx(int *out_count, void *out, const uint8_t 
     return ((Fn)(uintptr_t)g_pl.get_builtin_set_ounce)(out_count, out, types, count, lang_code,
                                                        flag);
 }
+
+/* --- nn::audio virtual devices (service auddmg:u) ----------------------------- */
+
+/* The SDK stops the game in all of these when it cannot open the service. */
+
+static int no_names(char *names, int count)
+{
+    for (int i = 0; names && i < count && i < 8; i++) {
+        names[(size_t)i * O2N_S2_DEVICE_NAME_BYTES] = 0;
+    }
+    return 0;
+}
+
+int o2n_s2_audio_list_outputs(char *names, int count)
+{
+    FIRST("nn::audio::ListVirtualOutputDevices: none");
+    return no_names(names, count);
+}
+
+int o2n_s2_audio_list_inputs(char *names, int count)
+{
+    FIRST("nn::audio::ListVirtualInputDevices: none");
+    return no_names(names, count);
+}
+
+void o2n_s2_audio_default_output(char *name)
+{
+    FIRST("nn::audio::GetDefaultVirtualOutputDevice: an empty name");
+    no_names(name, 1);
+}
+
+uint32_t o2n_s2_audio_no_device(void)
+{
+    FIRST("nn::audio virtual device properties or format: no such device");
+    return O2N_S2_AUDIO_RC_NO_DEVICE;
+}
+
+uint32_t o2n_s2_audio_open_input(void)
+{
+    FIRST("nn::audio::OpenInputStream: refused, no such device");
+    return O2N_S2_AUDIO_RC_NO_DEVICE;
+}
+
+/* --- nn::hid: the wrist strap guide -------------------------------------------- */
+
+/* The SDK sends the Switch 2 guide's 0x20-byte argument; the Switch 1's
+   controller applet wants 0x430 bytes there and aborts (2128-0503), which
+   takes the system down. The guide returns nothing, so it is left out. */
+void o2n_s2_hid_strap_guide(const void *arg)
+{
+    (void)arg;
+    FIRST("nn::hid::ShowControllerStrapGuide: left out (the Switch 1's controller applet "
+          "aborts on the Switch 2 argument)");
+}

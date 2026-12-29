@@ -341,8 +341,8 @@ static uint32_t storage_read(const O2nRomfsHandle *h, uint64_t off, uint64_t add
    u32 pad, s64 offset, s64 size) and one receive buffer (map alias,
    non-secure allowed), on the domain object if there is one. It is built in
    the thread's message buffer; the caller has read what it needs from it. */
-uint32_t o2n_romfs_file_read(const O2nRomfsHandle *h, uint64_t off, uint64_t addr, uint64_t size,
-                             uint64_t *got)
+static uint32_t file_read_direct(const O2nRomfsHandle *h, uint64_t off, uint64_t addr,
+                                 uint64_t size, uint64_t *got)
 {
     if (h->storage) {
         uint32_t rc = storage_read(h, h->base + off, addr, size);
@@ -385,6 +385,43 @@ uint32_t o2n_romfs_file_read(const O2nRomfsHandle *h, uint64_t off, uint64_t add
     }
     *got = r.payload && r.payload_size >= 8 ? o2n_rd64(r.payload) : 0;
     return 0;
+}
+
+/* A game may read a file straight into a memory pool of its GPU memory. Such
+   a pool is uncached for the CPU here (gpu_cached_pools), and the kernel takes
+   no uncached memory as an IPC buffer: InvalidCurrentMemory. The read then goes
+   to a buffer of the runtime and is copied, a piece per call: the callers read
+   on from where one ends. */
+#define RC_INVALID_CURRENT_MEMORY 0xD401u
+#define BOUNCE_BYTES 0x20000u
+#define BOUNCES 2u
+static uint8_t g_bounce[BOUNCES][BOUNCE_BYTES] __attribute__((aligned(0x1000)));
+static O2nSpin g_bounce_lock[BOUNCES] = {O2N_SPIN_INIT, O2N_SPIN_INIT};
+static uint32_t g_bounce_next, g_bounce_logged;
+
+uint32_t o2n_romfs_file_read(const O2nRomfsHandle *h, uint64_t off, uint64_t addr, uint64_t size,
+                             uint64_t *got)
+{
+    uint32_t rc = file_read_direct(h, off, addr, size, got);
+    if (rc != RC_INVALID_CURRENT_MEMORY) {
+        return rc;
+    }
+    if (!__atomic_exchange_n(&g_bounce_logged, 1, __ATOMIC_RELAXED)) {
+        O2N_INFO("romfs: the kernel takes no read into 0x%lx (0x%lx bytes, uncached GPU memory); "
+                 "such reads go through a buffer",
+                 (unsigned long)addr, (unsigned long)size);
+    }
+    const uint32_t k = __atomic_fetch_add(&g_bounce_next, 1, __ATOMIC_RELAXED) % BOUNCES;
+    const uint64_t n = size < BOUNCE_BYTES ? size : BOUNCE_BYTES;
+    o2n_spin_lock(&g_bounce_lock[k]);
+    *got = 0;
+    rc = file_read_direct(h, off, (uint64_t)(uintptr_t)g_bounce[k], n, got);
+    if (rc == 0) {
+        *got = *got < n ? *got : n;
+        o2n_memcpy((void *)(uintptr_t)addr, g_bounce[k], *got);
+    }
+    o2n_spin_unlock(&g_bounce_lock[k]);
+    return rc;
 }
 
 /* The request libnx's fsFsOpenFile sends: IFileSystem command 8 with (u32

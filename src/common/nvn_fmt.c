@@ -277,6 +277,7 @@ static const Info g_info[] = {
     {0x5B, 4096},                            /* QUEUE_CONTROL_MEMORY_MIN_SIZE */
     {0x5C, 16384},                           /* QUEUE_CONTROL_MEMORY_DEFAULT_SIZE */
     {0x5D, 4096},                            /* QUEUE_CONTROL_MEMORY_GRANULARITY */
+    {0x5E, 128},                             /* SEPARATE_TEXTURE_BINDINGS_PER_STAGE */
     {0x5F, 32},                              /* SEPARATE_SAMPLER_BINDINGS_PER_STAGE */
     {0x67, DK_SHADER_CODE_ALIGNMENT},        /* the alignment of shader code: games round
                                                 their programs' sizes up with it, and with 0

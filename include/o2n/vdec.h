@@ -53,6 +53,8 @@ extern const O2nHookDef g_o2n_vdec_hooks[];
 /* true: hooked when the game defines it, and not needed for the set. */
 extern const bool g_o2n_vdec_hook_optional[];
 extern const uint32_t g_o2n_vdec_hook_count;
+extern const char *const g_o2n_vdec_alt[][2];
+extern const uint32_t g_o2n_vdec_alt_count;
 
 /* Boot, launcher thread, before the hooks are installed. */
 void o2n_vdec_set_sdk(const O2nVdecSdk *sdk);

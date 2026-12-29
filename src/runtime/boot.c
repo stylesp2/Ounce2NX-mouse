@@ -25,6 +25,8 @@
 #include "o2n/gate.h"
 #include "o2n/gamelog.h"
 #include "o2n/gfx.h"
+#include "o2n/audiostream.h"
+#include "o2n/hwopus.h"
 #include "o2n/hook.h"
 #include "o2n/heapfree.h"
 #include "o2n/zerofill.h"
@@ -511,6 +513,9 @@ static void request_hook_names(void)
     static const char *const more[] = {
         O2N_S2_NIFM_GENERAL_SERVICE, O2N_S2_NIFM_CONVERT_V1, O2N_SDK_ATTACH_EVENT,
         O2N_SDK_HEAP_FREE, O2N_SDK_HEAP_SIZE_OF, "memset", k_vib,
+#define O2N_AS_NAME(f, n) n,
+        O2N_AS_SYMS(O2N_AS_NAME)
+#undef O2N_AS_NAME
     };
     o2n_hook_catalog_reset();
     for (uint32_t i = 0; i < O2N_ARRAY_SIZE(more); i++) {
@@ -533,6 +538,17 @@ static void request_hook_names(void)
     }
 }
 
+/* Whether an older SDK has another function for this required one. */
+static bool vdec_alt(const char *name)
+{
+    for (uint32_t i = 0; i < g_o2n_vdec_alt_count; i++) {
+        if (!strcmp(name, g_o2n_vdec_alt[i][0])) {
+            return find_sym(g_o2n_vdec_alt[i][1], false) != 0;
+        }
+    }
+    return false;
+}
+
 /* The nn::codec video decoder (vdec.c): whether the game defines every
    required entry point and every SDK function the decoder calls. With log,
    says what is missing. */
@@ -545,7 +561,7 @@ static bool vdec_complete(bool log)
             continue;
         }
         required++;
-        if (find_sym(g_o2n_vdec_hooks[i].name, false)) {
+        if (find_sym(g_o2n_vdec_hooks[i].name, false) || vdec_alt(g_o2n_vdec_hooks[i].name)) {
             found++;
         } else if (!missing) {
             missing = g_o2n_vdec_hooks[i].name;
@@ -1575,6 +1591,8 @@ static void supervise(Handle game_thread)
     o2n_nvn_pkg_status(true, o2n_commit_safe_reads() ? o2n_safe_copy : NULL);
     readback_status();
     o2n_logfile_pump();
+    o2n_romfs_io_report(); /* what was read of each file */
+    o2n_logfile_pump();
 
     char summary[300], mem[64] = "";
     if (g_o2n_gate.lazy) {
@@ -2514,6 +2532,13 @@ int o2n_boot(const O2nConfig *cfg, const O2nGameInfo *gi, const char *game,
             O2nS2Pl pl = {find_sym(O2N_S2_PL_GET_BUILTIN_OUNCE, false),
                           find_sym(O2N_S2_PL_GET_BUILTIN_SET_OUNCE, false)};
             o2n_s2_pl_set_sdk(&pl);
+            O2nHwopusSdk opus = {find_sym(O2N_HWOPUS_CREATE_EVENT, false),
+                                 find_sym(O2N_HWOPUS_SIGNAL_EVENT, false)};
+            o2n_hwopus_set_sdk(&opus);
+#define O2N_AS_FIND(f, n) find_sym(n, false),
+            O2nAsSdk sound = {O2N_AS_SYMS(O2N_AS_FIND)};
+#undef O2N_AS_FIND
+            o2n_as_set_sdk(&sound);
         }
         /* Graphics hooks: after the rewrite, so they replace whatever it put
            at a function's first instruction. The graphics table's stops for
