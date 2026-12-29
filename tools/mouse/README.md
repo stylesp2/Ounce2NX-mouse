@@ -1,8 +1,8 @@
 # MOUSE: P.I. For Hire
 
-Profile: `games/mouse`, for update 7.0.0. State: menu, intro levels, safe
-minigames, videos, hub, level select and sound work. Later levels and docked
-mode are not tested yet.
+Profile: `games/mouse`, for update 7.0.0. State: menu, intro levels,
+several more levels, safe minigames, videos, hub, level map and sound work. The
+remaining levels and docked mode are not tested yet.
 
 You need your own dump of the game. The shader pack, `movies.pack` and the
 finished title hold game data: never share them.
@@ -34,12 +34,15 @@ is as for any other game (docs/usage.md).
 Set the game's graphics setting to Performance. The 3D world is drawn at
 800x450, text and menus at 1280x720.
 
-Average time between frames in the levels:
+Average time between frames, handheld, with the GPU at its stock 461 MHz:
 
-| CPU clock | ms a frame |
-|---|---|
-| 1020 MHz (stock) | 38 to 54 |
-| 1785 MHz | 34 to 40 |
+| CPU clock | Levels | Level map |
+|---|---|---|
+| 1020 MHz (stock) | 38 to 54 ms | not measured |
+| 1785 MHz | 33 to 40 ms | 40 to 53 ms |
+
+The GPU is what limits the level map. With the GPU at 768 MHz as well the game
+runs at just under 30 fps.
 
 ## What the runtime needed for it
 

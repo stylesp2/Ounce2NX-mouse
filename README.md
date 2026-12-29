@@ -25,12 +25,13 @@ This is a fork of [traumzip/Ounce2NX](https://github.com/traumzip/Ounce2NX)
 
 | | State |
 |---|---|
-| Menu, intro levels, hub, level select | work |
+| Menu, intro levels, several more levels, hub, level map | work |
 | Safe minigames, videos, sound | work |
 | Picture | 3D world in 800x450, text and menus in 1280x720 |
-| Speed in the levels, 1020 MHz CPU (stock) | about 19 to 26 fps |
-| Speed in the levels, 1785 MHz CPU | about 25 to 29 fps |
-| Later levels, docked mode | not tested yet |
+| Speed with the CPU at 1785 and the GPU at 768 MHz | just under 30 fps |
+| Speed with only the CPU at 1785 MHz | levels about 25 to 30 fps, level map 19 to 25 fps |
+| Speed at stock clocks | levels about 19 to 26 fps |
+| Remaining levels, docked mode | not tested yet |
 
 Use the game's Performance graphics setting. The game needs a `movies.pack`
 with smaller textures, which you make from your own dump:
