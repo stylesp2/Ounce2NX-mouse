@@ -13,6 +13,7 @@ Switch 1 is missing and converts the game's shaders for its GPU.
 - Fast Fusion
 - Donkey Kong Bananza (experimental)
 - Mewgenics
+- MOUSE: P.I. For Hire (experimental, this fork only: [tools/mouse](tools/mouse/README.md))
 
 To hide experimental games in the desktop app, turn off **Settings** >
 **Show experimental games**.
