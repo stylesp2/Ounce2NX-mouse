@@ -13,10 +13,29 @@ Switch 1 is missing and converts the game's shaders for its GPU.
 - Fast Fusion
 - Donkey Kong Bananza (experimental)
 - Mewgenics
-- MOUSE: P.I. For Hire (experimental, this fork only: [tools/mouse](tools/mouse/README.md))
+- MOUSE: P.I. For Hire (experimental, this fork only: [current state](#mouse-pi-for-hire))
 
 To hide experimental games in the desktop app, turn off **Settings** >
 **Show experimental games**.
+
+## MOUSE: P.I. For Hire
+
+This is a fork of [traumzip/Ounce2NX](https://github.com/traumzip/Ounce2NX)
+0.1.8 that adds MOUSE: P.I. For Hire (update 7.0.0).
+
+| | State |
+|---|---|
+| Menu, intro levels, hub, level select | work |
+| Safe minigames, videos, sound | work |
+| Picture | 3D world in 800x450, text and menus in 1280x720 |
+| Speed in the levels, 1020 MHz CPU (stock) | about 19 to 26 fps |
+| Speed in the levels, 1785 MHz CPU | about 25 to 29 fps |
+| Later levels, docked mode | not tested yet |
+
+Use the game's Performance graphics setting. The game needs a `movies.pack`
+with smaller textures, which you make from your own dump:
+[tools/mouse](tools/mouse/README.md) says how. This fork has no game data and
+no finished titles or packs; please don't ask for them.
 
 ## What you need
 
