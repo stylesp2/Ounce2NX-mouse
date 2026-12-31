@@ -3,7 +3,9 @@
 last.log laedt, mit kleineren Texturen. Der Dump wird nur gelesen.
 Grosse Texturen mit einer Stufe bekommen eine zweite in halber Groesse, die ans
 Ende der Bilddaten kommt; das Spiel laedt wegen seiner Stufengrenze nur sie.
-Aufruf: mouse_bundles.py <romfs> <last.log> <movies.pack>
+Mit --astc werden die halben Stufen als ASTC 6x6 gespeichert: weniger als die
+Haelfte des Speichers von BC3, sichtbar gleich gut.
+Aufruf: mouse_bundles.py [--astc] <romfs> <last.log> <movies.pack>
 Neben mouse_textures.py und bundle_check.py; mehrfach aufrufbar."""
 import collections
 import concurrent.futures as cf
@@ -50,7 +52,7 @@ def pack_block(raw, fl):
     return (raw, fl & ~63) if len(c) >= len(raw) else (c, fl & ~63 | 3)
 
 
-def convert(path, used, out):
+def convert(path, used, out, astc=False):
     gc.collect()
     with open(path, "rb") as f:
         whole = f.read()
@@ -63,7 +65,7 @@ def convert(path, used, out):
     head, name = nodes[0][1], cab(nodes[0][3])
     ser, res = bytearray(data[:head]), memoryview(data)[head:]
     base = cab(nodes[1][3])[:-5]
-    why, done, extents, tail = collections.Counter(), [], [], bytearray()
+    why, done, extents, tail, half = collections.Counter(), [], [], bytearray(), [0, 0]
     with tempfile.TemporaryDirectory() as tmp:
         plain = os.path.join(tmp, "resS")
         with open(plain, "wb") as f:
@@ -90,14 +92,23 @@ def convert(path, used, out):
                       and size == t["m_CompleteImageSize"] and T.layout(w, h, fmt, 1) == (blob, size)
                       and T.level(w, h, fmt)[0] % 16 == T.level(w // 2, h // 2, fmt)[0] % 16 == 0)
             if single:
-                nb, ns = T.layout(w, h, fmt, 2)
-                _, _, new = T.job_half(plain, off, size, w, h, fmt, t.get("m_ColorSpace") == 1, 0)
-                if ns != size + len(new):
+                to = 50 if astc and fmt in (12, 48) else fmt
+                nb, ns = T.layout(w, h, to, 2)
+                lead = T.layout(w, h, to, 1)[1]
+                _, _, new = T.job_half(plain, off, size, w, h, fmt, t.get("m_ColorSpace") == 1, 0, to)
+                if ns != lead + len(new):
                     why["Laenge der halben Stufe"] += 1
                     continue
                 pos = -(-(end + len(tail)) // 512) * 512
-                fields = dict(m_MipCount=2, m_CompleteImageSize=ns, m_PlatformBlob=nb, m_IgnoreMipmapLimit=False)
-                stream, after = dict(offset=pos - size, size=ns), len(new)
+                fields = dict(m_MipCount=2, m_CompleteImageSize=ns, m_PlatformBlob=nb, m_IgnoreMipmapLimit=False,
+                              m_TextureFormat=to)
+                # Die volle Stufe wird nie gelesen, sie liegt nur rechnerisch davor.
+                if pos < lead:
+                    why["kein Platz fuer die halbe Stufe"] += 1
+                    continue
+                stream, after = dict(offset=pos - lead, size=ns), len(new)
+                half[0] += T.layout(w // 2, h // 2, fmt, 1)[1]
+                half[1] += len(new)
             else:
                 p = T.plan(dict(t, m_StreamData=dict(sd, path=base + ".resS")), k, base)
                 if isinstance(p, str) or p[2] or mips < 2:
@@ -178,7 +189,7 @@ def convert(path, used, out):
         f.write(new)
     return path, None, dict(length=len(whole), new=len(new), check=T.fnv64(whole[:min(4096, len(new))]),
                             before=sum(d[0] for d in done), after=sum(d[1] for d in done),
-                            n=len(done), why=why)
+                            n=len(done), why=why, half=half)
 
 
 def read_pack(path):
@@ -194,6 +205,8 @@ def read_pack(path):
 
 
 def main():
+    astc = "--astc" in sys.argv
+    sys.argv = [x for x in sys.argv if x != "--astc"]
     if len(sys.argv) < 4:
         sys.exit("Aufruf: mouse_bundles.py romfs log [log ...] movies.pack")
     rom, logs, pack = sys.argv[1], sys.argv[2:-1], sys.argv[-1]
@@ -220,7 +233,7 @@ def main():
                 print("... %d von %d gelesen" % (n + 1, len(names)), file=sys.stderr, end="\r", flush=True)
             print(file=sys.stderr)
             todo.sort(key=lambda x: -os.path.getsize(os.path.join(rom, x)))
-            futs = {ex.submit(convert, os.path.join(rom, x), used, os.path.join(work, str(i))): (x, i)
+            futs = {ex.submit(convert, os.path.join(rom, x), used, os.path.join(work, str(i)), astc): (x, i)
                     for i, x in enumerate(todo)}
             got, bad, why = [], collections.Counter(), collections.Counter()
             for n, fu in enumerate(cf.as_completed(futs)):
@@ -237,6 +250,8 @@ def main():
         print("Texturen unveraendert:", dict(why.most_common()))
         print("Texturen kleiner: %d, %.1f -> %.1f MiB" % (sum(g[2]["n"] for g in got), sum(
             g[2]["before"] for g in got) / MIB, sum(g[2]["after"] for g in got) / MIB))
+        print("Halbe Stufen im bisherigen Format %.1f MiB, jetzt %.1f MiB" % tuple(
+            sum(g[2]["half"][i] for g in got) / MIB for i in (0, 1)))
         for x, _, r in sorted(got, key=lambda g: g[2]["after"] - g[2]["before"])[:12]:
             print("   %6.1f -> %6.1f MiB  %s" % (r["before"] / MIB, r["after"] / MIB, os.path.basename(x)[:44]))
         if len(entries) + len(got) > MAX_RANGES:

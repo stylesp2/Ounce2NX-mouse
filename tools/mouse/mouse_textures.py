@@ -7,8 +7,12 @@ Runtime liefert dem Spiel an den geaenderten Stellen die Bytes aus dem Pack.
     Die Beschreibung nennt weiter die volle Groesse, das Spiel laedt wegen
     seiner Stufengrenze nur die halbe; Sprites bleiben so an ihrem Platz.
   - Himmel (Cubemaps): eine Groesse kleiner.
-Braucht die Runtime mit O2N_ROVL_MAX 4096 (mouse_ranges.patch).
-Aufruf: mouse_textures.py <romfs> <movies.pack> [--nur-zaehlen]"""
+  - Mit --astc: Grosse Texturen mit einer Stufe in BC3 oder ASTC 4x4 werden zu
+    ASTC 6x6, weniger als die Haelfte des Speichers bei gleicher Groesse.
+  - Mit --dazu <altes.pack>: Bereiche fuer andere Dateien (Videos, Pakete)
+    kommen aus dem alten Pack dazu. Danach mouse_fonts.py neu laufen lassen.
+Aufruf: mouse_textures.py <romfs> <movies.pack> [--astc] [--dazu <altes.pack>]
+        [--nur-zaehlen]"""
 import collections
 import concurrent.futures as cf
 import glob
@@ -25,10 +29,11 @@ except AttributeError:
     pass
 MIB = 1 << 20
 SIDE = 512            # groesste Seite der Texturen mit Stufen
-RANGES = 2000         # O2N_ROVL_MAX ist 4096 (mouse_ranges.patch)
+RANGES = 2000         # O2N_ROVL_MAX ist 4096
 HALF = 1024           # ab dieser Seite bekommt eine Textur die halbe Stufe
 HEADER, ENTRY = 0x10, 0x140
-BLOCK = {1: (1, 1), 4: (4, 1), 10: (8, 4), 12: (16, 4), 48: (16, 4)}
+BLOCK = {1: (1, 1), 4: (4, 1), 10: (8, 4), 12: (16, 4), 48: (16, 4), 50: (16, 6)}
+ASTC = {48: 4, 50: 6}   # Unity-Nummer: Kante der Bloecke
 
 
 def fnv64(d):
@@ -86,8 +91,9 @@ def shrink(bgra, w, h):
     return im.resize((w // 2, h // 2), Image.BOX).tobytes()
 
 
-def job_half(path, off, size, w, h, fmt, srgb, shift):
-    """Die Stufe in halber Groesse, gekachelt; sie kommt nach off + shift."""
+def job_half(path, off, size, w, h, fmt, srgb, shift, to=None, full=False):
+    """Die Stufe in halber Groesse, gekachelt; sie kommt nach off + shift.
+    to: anderes Format der neuen Stufe; full: volle Groesse behalten."""
     import texture2ddecoder as D
     with open(path, "rb") as f:
         f.seek(off)
@@ -95,11 +101,17 @@ def job_half(path, off, size, w, h, fmt, srgb, shift):
     wide, rows = level(w, h, fmt)
     lin = b"".join([data[a:a + 16] for a in order(wide, rows)])
     dec = {10: D.decode_bc1, 12: D.decode_bc3}.get(fmt)
-    rgba = shrink(dec(lin, w, h) if dec else D.decode_astc(lin, w, h, 4, 4), w, h)
-    w, h = w // 2, h // 2
-    if fmt == 48:
+    bgra = dec(lin, w, h) if dec else D.decode_astc(lin, w, h, 4, 4)
+    if full:
+        from PIL import Image
+        rgba = Image.frombytes("RGBA", (w, h), bgra, "raw", "BGRA").tobytes()
+    else:
+        rgba, w, h = shrink(bgra, w, h), w // 2, h // 2
+    fmt = to or fmt
+    if fmt in ASTC:
         import astc_encoder as A
-        cfg = A.ASTCConfig(A.ASTCProfile.LDR_SRGB if srgb else A.ASTCProfile.LDR, 4, 4, 1, 60.0)
+        cfg = A.ASTCConfig(A.ASTCProfile.LDR_SRGB if srgb else A.ASTCProfile.LDR,
+                           ASTC[fmt], ASTC[fmt], 1, 60.0)
         img = A.ASTCImage(A.ASTCType.U8, w, h, 1, rgba)
         new = A.ASTCContext(cfg).compress(img, A.ASTCSwizzle.from_str("RGBA"))
     else:
@@ -155,7 +167,7 @@ def refs(t, names, base):
     return out
 
 
-def plan(t, kind, base):
+def plan(t, kind, base, astc=False):
     """(neue Felder, Auftrag, alte Groesse, neue Groesse) oder ein Grund, warum nicht."""
     sd = t.get("m_StreamData") or {}
     w, h, fmt, mips = t["m_Width"], t["m_Height"], t["m_TextureFormat"], t["m_MipCount"]
@@ -163,7 +175,7 @@ def plan(t, kind, base):
     res = sd.get("path", "")
     if not size or res != base + ".resS":
         return "keine Daten in der .resS"
-    if t.get("m_IsReadable") or fmt not in BLOCK:
+    if t.get("m_IsReadable") or fmt not in BLOCK or fmt == 50:
         return "lesbar oder anderes Format"
     old, blob = t["m_CompleteImageSize"], bytes(t.get("m_PlatformBlob") or b"")
     if kind == "Cubemap":
@@ -193,20 +205,27 @@ def plan(t, kind, base):
                      m_PlatformBlob=nb), dict(offset=off + start, size=ns), None, size, ns)
     if (fmt in (10, 12, 48) and max(w, h) >= HALF and min(w, h) >= 256 and w % 8 == h % 8 == 0
             and level(w, h, fmt)[0] % 16 == level(w // 2, h // 2, fmt)[0] % 16 == 0):
-        nb, ns = layout(w, h, fmt, 2)
-        half = layout(w // 2, h // 2, fmt, 1)[1]
+        to = 50 if astc and fmt in (12, 48) else fmt
+        nb, ns = layout(w, h, to, 2)
+        lead, half = layout(w, h, to, 1)[1], layout(w // 2, h // 2, to, 1)[1]
         # Die volle Stufe wird nie gelesen: Der Anfang darf vor der Textur liegen.
-        shift = max(0, size - off)
-        if ns != size + half or shift + half > size or off + shift - size < 0:
+        shift = max(0, lead - off)
+        if ns != lead + half or shift + half > size or off + shift - lead < 0:
             return "kein Platz fuer die halbe Stufe"
         return (dict(m_MipCount=2, m_CompleteImageSize=ns, m_PlatformBlob=nb,
-                     m_IgnoreMipmapLimit=False),
-                dict(offset=off + shift - size, size=ns),
-                (job_half, off, size, w, h, fmt, t.get("m_ColorSpace") == 1, shift), size, half)
+                     m_IgnoreMipmapLimit=False, m_TextureFormat=to),
+                dict(offset=off + shift - lead, size=ns),
+                (job_half, off, size, w, h, fmt, t.get("m_ColorSpace") == 1, shift, to), size, half)
+    if astc and fmt in (12, 48) and min(w, h) >= 64 and w * h >= 65536:
+        nb, ns = layout(w, h, 50, 1)
+        if ns < size:
+            return (dict(m_CompleteImageSize=ns, m_PlatformBlob=nb, m_TextureFormat=50),
+                    dict(offset=off, size=ns),
+                    (job_half, off, size, w, h, fmt, t.get("m_ColorSpace") == 1, 0, 50, True), size, ns)
     return "eine Stufe, bleibt"
 
 
-def scan(path):
+def scan(path, astc=False):
     base = os.path.basename(path)
     with open(path, "rb") as f:
         whole = f.read()
@@ -224,7 +243,7 @@ def scan(path):
         sd = t.get("m_StreamData") or {}
         if sd.get("size"):
             extents.append((sd["offset"], sd["offset"] + sd["size"], o.path_id))
-        p = plan(t, kind, base)
+        p = plan(t, kind, base, astc)
         if isinstance(p, str):
             why[p] += 1
             continue
@@ -256,15 +275,25 @@ def scan(path):
 
 
 def main():
-    rom, out = sys.argv[1], sys.argv[2]
-    dry = "--nur-zaehlen" in sys.argv
+    args, extra = sys.argv[1:], None
+    dry, astc = "--nur-zaehlen" in args, "--astc" in args
+    args = [a for a in args if a not in ("--nur-zaehlen", "--astc")]
+    if "--dazu" in args:
+        i = args.index("--dazu")
+        extra = args[i + 1]
+        del args[i:i + 2]
+    if len(args) != 2:
+        sys.exit(__doc__)
+    rom, out = args
+    if extra and os.path.abspath(extra) == os.path.abspath(out):
+        sys.exit("Das neue Pack braucht einen anderen Namen")
     files = glob.glob(os.path.join(rom, "Data", "sharedassets*.assets"))
     files.sort(key=lambda f: int(re.search(r"(\d+)\.assets", f)[1]))
     files += [os.path.join(rom, "Data", f) for f in ("resources.assets", "globalgamemanagers.assets")]
     cpu = max(1, min(8, (os.cpu_count() or 2) - 2))
     used, res, why = set(), [], collections.Counter()
     with cf.ProcessPoolExecutor(min(cpu, 4)) as ex:
-        for n, r in enumerate(ex.map(scan, files)):
+        for n, r in enumerate(ex.map(scan, files, [astc] * len(files))):
             print("... %d von %d gelesen" % (n + 1, len(files)), file=sys.stderr, end="\r", flush=True)
             used |= r[2]
             why += r[4]
@@ -286,7 +315,8 @@ def main():
                 jobs.append((t["job"][0], (path + ".resS",) + t["job"][1:], rel + ".resS"))
                 big.append("%s %s" % (base, t["name"][:50]))
             for k in ("alle", base):
-                key = (k, t["kind"], "halbe Stufe" if t["job"] and t["job"][0] is job_half else
+                key = (k, t["kind"], "volle Groesse" if t["job"] and len(t["job"]) > 9 else
+                       "halbe Stufe" if t["job"] and t["job"][0] is job_half else
                        "neu kodiert" if t["job"] else "nur Stufen")
                 stat[key][0] += 1
                 stat[key][1] += t["before"]
@@ -294,7 +324,7 @@ def main():
             pieces.append([rel, length, path, t["at"], t["at"] + len(t["old"]), [t]])
     print("Unveraendert:", dict(why.most_common()))
     for k, (n, a, b) in sorted(stat.items(), key=lambda x: (x[0][0] != "alle", -x[1][1]))[:16]:
-        print("%-24s %-9s %-12s %5d Texturen %7.1f -> %6.1f MiB" % (k + (n, a / MIB, b / MIB)))
+        print("%-24s %-9s %-13s %5d Texturen %7.1f -> %6.1f MiB" % (k + (n, a / MIB, b / MIB)))
     print("Neu kodiert:", len(big))
     for b in big[:12]:
         print("   ", b)
@@ -350,18 +380,54 @@ def main():
     for a, b in zip(ranges, ranges[1:]):
         if a[0] == b[0] and a[2] + len(a[3]) > b[2]:
             sys.exit("Bereiche ueberlappen, nichts geschrieben")
+    items = [(r, None) for r in ranges]
+    if extra:
+        own = {"Data/" + os.path.basename(f) + e for f in files for e in ("", ".resS")}
+        left = collections.Counter()
+        with open(extra, "rb") as f:
+            head = f.read(HEADER)
+            if head[:8] != b"O2NROVL1":
+                sys.exit("%s ist kein movies.pack" % extra)
+            for _ in range(struct.unpack_from("<I", head, 8)[0]):
+                e = f.read(ENTRY)
+                rel = e[:256].rstrip(b"\0").decode()
+                length, off, n, pos, check = struct.unpack_from("<5Q", e, 256)
+                if rel in own:
+                    left[rel.replace(".resS", "")] += 1
+                else:
+                    items.append(((rel, length, off, None, check), (pos, n)))
+        print("Aus dem alten Pack uebernommen: %d Bereiche, ersetzt: %d" % (
+            len(items) - len(ranges), sum(left.values())))
+        items.sort(key=lambda i: (i[0][0].encode(), i[0][2]))
+    data = HEADER + ENTRY * len(items)
+    total = data + sum(i[1][1] if i[1] else len(i[0][3]) for i in items)
+    if len(items) > 4096 or total >= 0xFFFF0000:
+        sys.exit("Pack zu gross, nichts geschrieben")
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    data = HEADER + ENTRY * len(ranges)
+    src = open(extra, "rb") if extra else None
     with open(out + ".neu", "wb") as f:
-        f.write(b"O2NROVL1" + struct.pack("<II", len(ranges), ENTRY))
-        for rel, length, off, new, check in ranges:
+        f.write(b"O2NROVL1" + struct.pack("<II", len(items), ENTRY))
+        for (rel, length, off, new, check), old in items:
+            n = old[1] if old else len(new)
             f.write((rel.encode().ljust(0x100, b"\0") + struct.pack(
-                "<5Q", length, off, len(new), data, check)).ljust(ENTRY, b"\0"))
-            data += len(new)
-        for r in ranges:
-            f.write(r[3])
+                "<5Q", length, off, n, data, check)).ljust(ENTRY, b"\0"))
+            data += n
+        for r, old in items:
+            if not old:
+                f.write(r[3])
+                continue
+            src.seek(old[0])
+            n = old[1]
+            while n:
+                d = src.read(min(n, 1 << 22))
+                if not d:
+                    sys.exit("Altes Pack ist abgeschnitten")
+                f.write(d)
+                n -= len(d)
+    if os.path.getsize(out + ".neu") != total:
+        sys.exit("Laenge des neuen Packs falsch")
     os.replace(out + ".neu", out)
-    print("ok: %d Bereiche, %.1f MiB, %s" % (len(ranges), data / MIB, out))
+    print("ok: %d Bereiche, %.1f MiB, %s" % (len(items), total / MIB, out))
 
 
 if __name__ == "__main__":

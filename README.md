@@ -27,7 +27,9 @@ This is a fork of [traumzip/Ounce2NX](https://github.com/traumzip/Ounce2NX)
 |---|---|
 | Menu, intro levels, several more levels, hub, level map | work |
 | Safe minigames, videos, sound | work |
-| Picture | 3D world in 800x450, text and menus in 1280x720 |
+| Long sessions with deaths and level changes | work, no more out-of-memory crashes seen |
+| Picture | 3D world in 800x450, text and menus in 1280x720, no shadows from lights |
+| Speed with the CPU at 1785 and the GPU at 614 MHz | a big late level: 30 fps nearly all the time |
 | Speed with the CPU at 1785 and the GPU at 768 MHz | just under 30 fps |
 | Speed with only the CPU at 1785 MHz | levels about 25 to 30 fps, level map 19 to 25 fps |
 | Speed at stock clocks | levels about 19 to 26 fps |
@@ -35,8 +37,10 @@ This is a fork of [traumzip/Ounce2NX](https://github.com/traumzip/Ounce2NX)
 
 Use the game's Performance graphics setting. The game needs a `movies.pack`
 with smaller textures, which you make from your own dump:
-[tools/mouse](tools/mouse/README.md) says how. This fork has no game data and
-no finished titles or packs; please don't ask for them.
+[tools/mouse](tools/mouse/README.md) says how. If you built it with an older
+version, build it again: new steps save memory and stop crackling sound. This
+fork has no game data and no finished titles or packs; please don't ask for
+them.
 
 ## What you need
 
