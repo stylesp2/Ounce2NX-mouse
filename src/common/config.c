@@ -1371,6 +1371,12 @@ bool o2n_game_info_load(O2nGameInfo *gi, const char *path)
             } else if (!gi->mem_bad_line) {
                 gi->mem_bad_line = lineno;
             }
+        } else if (strcmp(key, "own_memory_lazy") == 0) {
+            int on = lookup(val, k_onoff, 2);
+            gi->own_memory_lazy = on == 1;
+            if (on < 0 && !gi->mem_bad_line) {
+                gi->mem_bad_line = lineno;
+            }
         } else if (strcmp(key, "lazy_block_free_mib") == 0) {
             if (parse_u64(val, &u) && u <= 4096) {
                 gi->lazy_block_free_mib = (uint32_t)u;

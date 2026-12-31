@@ -313,6 +313,12 @@ void o2n_gate_note_own_use(void);
 void o2n_gate_lazy_setup(uint64_t base, uint64_t b, uint64_t cap, uint64_t heap,
                          uint64_t alias);
 
+/* own_memory_lazy (o2n/ownheap.h), after everything that tests lazy memory
+   and right before entry: the lazy heap's range becomes the alias region the
+   game is told, and its svcMapPhysicalMemory there goes to lazy memory. bits:
+   o2n_own_words(lazy_cap) zeroed words. False: not switched on. */
+bool o2n_gate_own_lazy(uint64_t *bits);
+
 /* Records the first stop and signals the supervisor. Safe on any thread. */
 void o2n_gate_stop(int reason, uint64_t code, uint64_t arg0, uint64_t arg1, uint64_t site);
 /* o2n_gate_stop plus a name for the report (copied). */

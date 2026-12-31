@@ -72,6 +72,9 @@ new title needed). A key `sdftp.py` does not know stops the write, so none
 is left out:
 
 - memory: `memory = lazy | real`, `lazy_heap_mib`, `lazy_chunk_kib`;
+  `own_memory_lazy = on` for a game that maps all of its memory itself (the log
+  counts it as "mapped by the game itself"): it then gets lazy memory too, so
+  that reclaims and `ram_compression` work on it;
 - settings defaults: `render`, `dynamic_floor`, `texture_size`,
   `performance_profile` and the like, as in `config/settings.ini.example`;
 - patches, options, scene sizes, shader swaps and GPU switches.

@@ -818,7 +818,7 @@ def cmd_ls(card, args):
 
 
 # Profile keys copied to game.ini as they are (the runtime checks them).
-MEMORY_KEYS = ("memory", "lazy_heap_mib", "lazy_chunk_kib", "lazy_alias", "lazy_block_free_mib", "zram_pools", "zram_hot_backoff", "zram_parallel", "gpu_map_headroom_mib",
+MEMORY_KEYS = ("memory", "lazy_heap_mib", "lazy_chunk_kib", "lazy_alias", "own_memory_lazy", "lazy_block_free_mib", "zram_pools", "zram_hot_backoff", "zram_parallel", "gpu_map_headroom_mib",
                "ram_compression", "reclaim_urgent_below_mib", "memory_wait_wake", "gpu_map_quick",
                "gpu_map_first",
                "shader_prefetch_mib")

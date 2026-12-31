@@ -21,6 +21,8 @@
 #include "o2n/commit_boot.h"
 #include "o2n/gfx.h"
 #include "o2n/giveback.h"
+#include "o2n/heapalias.h"
+#include "o2n/ownheap.h"
 #include "o2n/spin.h"
 #include "o2n/farcore.h"
 #include "o2n/lockspin.h"
@@ -516,6 +518,10 @@ static bool allowed(uint32_t n)
     return n < 0x100 && ((g_o2n_gate.svc_allowed[n / 8] >> (n % 8)) & 1);
 }
 
+/* own_memory_lazy (o2n/ownheap.h): the pages of the lazy heap's range the
+   game mapped itself; size 0: off. */
+static O2nOwnHeap g_own_heap;
+
 /* Lazy heap: unmapped chunks of the heap are reported as heap memory, the
    rest of the range as inaccessible, and a free block below it ends where it
    starts. Returns true if addr is in the range. */
@@ -532,6 +538,25 @@ static bool fix_meminfo_lazy(MemoryInfo *mi, uint64_t addr)
     if (addr < lim) {
         uint64_t lo = mi->addr < b ? b : mi->addr;
         uint64_t hi = mi->addr + mi->size > lim ? lim : mi->addr + mi->size;
+        if (g_own_heap.size) {
+            /* own_memory_lazy: free to the game where it mapped nothing,
+               whatever chunk the page is in. */
+            uint64_t rlo, rhi;
+            const bool has = o2n_own_has(&g_own_heap, addr);
+            o2n_own_run(&g_own_heap, addr, &rlo, &rhi);
+            if (!has) {
+                mi->addr = rlo;
+                mi->size = rhi - rlo;
+                mi->type = MemType_Unmapped;
+                mi->perm = 0;
+                mi->attr = 0;
+                mi->ipc_refcount = 0;
+                mi->device_refcount = 0;
+                return true;
+            }
+            lo = lo > rlo ? lo : rlo;
+            hi = hi < rhi ? hi : rhi;
+        }
         if (mi->type == MemType_Unmapped) {
             mi->type = MemType_Heap;
             mi->perm = Perm_Rw;
@@ -964,16 +989,36 @@ static bool lazy_info(uint32_t id, uint64_t *r, const char **note)
 {
     const O2nGateConfig *g = &g_o2n_gate;
     uint64_t v;
+    /* own_memory_lazy: the range is the alias region, and what is one to the
+       kernel is told as the heap region, which has no heap in it: the game
+       maps shared memory in neither. */
+    const bool own = g_own_heap.size != 0;
     switch (id) {
+    case 2: /* AliasRegionAddress */
+        if (!own) {
+            return false;
+        }
+        v = g->lazy_base;
+        break;
+    case 29: /* right after the alias region, as svc_get_info answers it */
+        if (!own) {
+            return false;
+        }
+        v = g->lazy_base + g->lazy_cap;
+        break;
     case 3: /* AliasRegionSize */
+        if (own) {
+            v = g->lazy_cap;
+            break;
+        }
         v = (g->lazy_store ? g->lazy_store : g->lazy_side ? g->lazy_side : g->lazy_b) -
             g->lazy_alias;
         break;
     case 4: /* HeapRegionAddress */
-        v = g->lazy_base;
+        v = own ? g->lazy_alias : g->lazy_base;
         break;
     case 5: /* HeapRegionSize */
-        v = g->lazy_cap;
+        v = own ? raw_info(3) : g->lazy_cap;
         break;
     case 6: /* TotalMemorySize */
         v = less_own(g->lazy_used7 + g->lazy_heap, g_own_used7);
@@ -985,7 +1030,8 @@ static bool lazy_info(uint32_t id, uint64_t *r, const char **note)
     case 22: { /* UsedNonSystemMemorySize */
         uint64_t raw = raw_info(id), mapped = o2n_commit_bytes(&g_o2n_commit);
         v = (raw > mapped ? raw - mapped : 0) + HEAP_HEADROOM +
-            __atomic_load_n(&g_o2n_commit.limit, __ATOMIC_ACQUIRE);
+            (own ? __atomic_load_n(&g_o2n_gate_phys.mapped, __ATOMIC_ACQUIRE)
+                 : __atomic_load_n(&g_o2n_commit.limit, __ATOMIC_ACQUIRE));
         /* As for the totals above: the free memory told stays the same. */
         v = less_own(v, id == 7 ? g_own_used7 : g_own_used22);
         break;
@@ -1823,11 +1869,153 @@ static void limited_call(uint32_t n, const uint64_t *args, uint64_t *r)
     }
 }
 
+/* --- own_memory_lazy (o2n/ownheap.h) ------------------------------------- */
+
+static uint32_t g_own_lock;
+static struct {
+    uint64_t dropped, refused; /* chunks given back at an unmap, or not let go */
+    uint64_t cleared;          /* bytes cleared at a map: in chunks that stayed */
+    uint32_t odd, ro;
+} g_own_stat;
+
+/* One map or unmap at a time, as in the kernel: two may share a chunk. A
+   short sleep, as far_lock. */
+static void own_lock(void)
+{
+    while (__atomic_exchange_n(&g_own_lock, 1, __ATOMIC_ACQUIRE)) {
+        svcSleepThread(YIELD_SLEEP_NS);
+    }
+}
+
+static void own_unlock(void)
+{
+    __atomic_store_n(&g_own_lock, 0, __ATOMIC_RELEASE);
+}
+
+static uint32_t own_drop_chunks(uint64_t addr, uint64_t size)
+{
+    return o2n_heap_unmap(addr, size);
+}
+
+/* Gives the chunks that lie whole in [lo, hi) back; the game has no page in
+   them. */
+static void own_drop(uint64_t lo, uint64_t hi)
+{
+    O2nCommitDrops n;
+    o2n_commit_drop_range(&g_o2n_commit, lo, hi - lo, own_drop_chunks, NULL, NULL, &n);
+    __atomic_add_fetch(&g_own_stat.dropped, n.dropped, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_own_stat.refused, n.refused + n.kept, __ATOMIC_RELAXED);
+}
+
+/* RAM compression holds chunk idx. */
+static bool own_stored(void *ctx, uint64_t idx)
+{
+    (void)ctx;
+    const uint32_t *z = __atomic_load_n(&g_o2n_commit.zrec, __ATOMIC_ACQUIRE);
+    return z && __atomic_load_n(&z[idx], __ATOMIC_ACQUIRE) != 0;
+}
+
+/* New memory reads zero. [lo, hi) was not the game's: chunks with nothing
+   mapped come up zero. Of the others a compressed one is given back; one that
+   came with its 2 MiB (o2n_commit_map_block), has other pages of the game's or
+   did not go is cleared, which leaves it in its large page. */
+static void own_fresh(uint64_t lo, uint64_t hi)
+{
+    const uint64_t chunk = 1ull << g_o2n_commit.shift;
+    O2nCommitDrops n;
+    o2n_commit_drop_range(&g_o2n_commit, lo, hi - lo, own_drop_chunks, own_stored, NULL, &n);
+    for (uint64_t a = lo; a < hi;) {
+        const uint64_t next = (a & ~(chunk - 1)) + chunk, end = next < hi ? next : hi;
+        if (o2n_commit_mapped(&g_o2n_commit, a)) {
+            /* This SVC names the range, so nothing takes it meanwhile. */
+            lazy_map(a, end - a, 0x2C);
+            if (o2n_gate_writable(a, end - a)) {
+                o2n_memset((void *)(uintptr_t)a, 0, end - a);
+                __atomic_add_fetch(&g_own_stat.cleared, end - a, __ATOMIC_RELAXED);
+            } else if (!__atomic_exchange_n(&g_own_stat.ro, 1, __ATOMIC_RELAXED)) {
+                O2N_ERR("own memory: [0x%lx, 0x%lx) could not be cleared for a new map",
+                        (unsigned long)a, (unsigned long)end);
+            }
+        }
+        a = end;
+    }
+}
+
+/* MapPhysicalMemory or UnmapPhysicalMemory in the lazy heap's range. */
+static uint32_t own_call(uint32_t n, uint64_t addr, uint64_t size, uint64_t site)
+{
+    O2nGatePhys *p = &g_o2n_gate_phys;
+    if (addr & (O2N_OWN_PAGE - 1)) {
+        return 0xCC01u; /* InvalidAddress */
+    }
+    if (!size || (size & (O2N_OWN_PAGE - 1))) {
+        return RC_INVALID_SIZE;
+    }
+    if (!o2n_own_inside(&g_own_heap, addr, size)) {
+        if (__atomic_fetch_add(&g_own_stat.odd, 1, __ATOMIC_RELAXED) < 4) {
+            char where[48];
+            o2n_gate_describe(site, where, sizeof(where));
+            O2N_ERR("own memory: svc 0x%x for 0x%lx+0x%lx at %s: outside the range the game is "
+                    "told; returning InvalidMemoryRegion",
+                    n, (unsigned long)addr, (unsigned long)size, where);
+        }
+        return RC_INVALID_MEMORY_REGION;
+    }
+    const uint64_t end = addr + size;
+    uint64_t bytes;
+    if (n == 0x2C) {
+        own_lock();
+        for (uint64_t a = addr; (a = o2n_own_next(&g_own_heap, a, end, false)) < end;) {
+            const uint64_t to = o2n_own_next(&g_own_heap, a, end, true);
+            own_fresh(a, to);
+            a = to;
+        }
+        bytes = o2n_own_set(&g_own_heap, addr, size, true);
+        own_unlock();
+        const uint64_t now = __atomic_add_fetch(&p->mapped, bytes, __ATOMIC_ACQ_REL);
+        __atomic_add_fetch(&p->maps, 1, __ATOMIC_RELAXED);
+        uint64_t peak = __atomic_load_n(&p->peak, __ATOMIC_RELAXED);
+        while (now > peak && !__atomic_compare_exchange_n(&p->peak, &peak, now, true,
+                                                          __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+        }
+        return 0;
+    }
+    kept_ahead(addr, size); /* a GPU block kept over it: the kernel would refuse */
+    own_lock();
+    bytes = o2n_own_set(&g_own_heap, addr, size, false);
+    uint64_t lo, hi;
+    if (o2n_own_empty(&g_own_heap, addr, size, g_o2n_commit.shift, &lo, &hi)) {
+        own_drop(lo, hi);
+    }
+    /* What came with it in the same 2 MiB, if the game has nothing left there. */
+    if (o2n_own_empty(&g_own_heap, addr, size, O2N_COMMIT_BLOCK_SHIFT, &lo, &hi)) {
+        own_drop(lo, hi);
+    }
+    own_unlock();
+    __atomic_sub_fetch(&p->mapped, bytes, __ATOMIC_ACQ_REL);
+    __atomic_add_fetch(&p->unmaps, 1, __ATOMIC_RELAXED);
+    return 0;
+}
+
+bool o2n_gate_own_lazy(uint64_t *bits)
+{
+    if (!g_o2n_gate.lazy || !o2n_own_init(&g_own_heap, g_o2n_gate.lazy_base, g_o2n_gate.lazy_cap,
+                                          bits)) {
+        return false;
+    }
+    __atomic_store_n(&g_o2n_commit.limit, g_o2n_gate.lazy_cap, __ATOMIC_RELEASE);
+    return true;
+}
+
 /* MapPhysicalMemory (0x2C) or UnmapPhysicalMemory (0x2D) with arguments in:
    sends it and counts what it did. */
 static void phys_call(uint32_t n, const uint64_t *in, uint64_t *r, uint64_t site)
 {
     O2nGatePhys *p = &g_o2n_gate_phys;
+    if (g_own_heap.size) {
+        r[0] = own_call(n, in[0], in[1], site);
+        return;
+    }
     if (n == 0x2D) {
         gb_edges(in[0], in[1]);
     }
@@ -1951,6 +2139,16 @@ void o2n_gate_phys_status(bool final)
         return;
     }
     last = calls;
+    if (g_own_heap.size) {
+        O2N_INFO("own memory: in the lazy heap's range (own_memory_lazy); of the game's unmaps %lu "
+                 "MiB went back at once, %lu chunks did not; %lu KiB cleared for new maps; %u "
+                 "calls outside the range",
+                 (unsigned long)((__atomic_load_n(&g_own_stat.dropped, __ATOMIC_RELAXED)
+                                  << g_o2n_commit.shift) >> 20),
+                 (unsigned long)__atomic_load_n(&g_own_stat.refused, __ATOMIC_RELAXED),
+                 (unsigned long)(__atomic_load_n(&g_own_stat.cleared, __ATOMIC_RELAXED) >> 10),
+                 __atomic_load_n(&g_own_stat.odd, __ATOMIC_RELAXED));
+    }
     uint64_t free_mib;
     phys_free_mib(&free_mib);
     O2N_INFO("game memory: %lu MiB mapped by the game itself (MapPhysicalMemory; peak %lu MiB; "
@@ -2281,6 +2479,14 @@ static void dispatch(O2nGateFrame *f, uint64_t game_fp, const uint64_t *in)
         }
         if (g_o2n_gate.lazy) {
             note = "(lazy heap)";
+            if (g_own_heap.size) {
+                /* The range is the game's own memory: no heap besides. */
+                r[0] = want ? RC_OUT_OF_MEMORY : 0;
+                r[1] = want ? 0 : g_o2n_gate.lazy_alias;
+                O2N_INFO("game SetHeapSize(0x%lx): no heap with own_memory_lazy%s",
+                         (unsigned long)want, want ? "; returning OutOfMemory" : "");
+                break;
+            }
             uint64_t old = __atomic_load_n(&g_o2n_commit.limit, __ATOMIC_ACQUIRE);
             if (want & ((2ULL << 20) - 1)) {
                 r[0] = RC_INVALID_SIZE;

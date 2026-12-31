@@ -13,6 +13,7 @@
 #include "o2n/arena.h"
 #include "o2n/commit.h"
 #include "o2n/commit_boot.h"
+#include "o2n/ownheap.h"
 #include "o2n/diagfile.h"
 #include "o2n/dumpmode.h"
 #include "o2n/fpsblock.h"
@@ -3675,8 +3676,9 @@ int o2n_boot(const O2nConfig *cfg, const O2nGameInfo *gi, const char *game,
         while ((1u << (shift - 10)) < gi->lazy_chunk_kib) {
             shift++;
         }
-        if (!o2n_commit_start((uint64_t)gi->lazy_heap_mib << 20, shift, gi->lazy_alias,
-                              cfg->diagnostics)) {
+        if (!o2n_commit_start((uint64_t)gi->lazy_heap_mib << 20,
+                              gi->own_memory_lazy ? O2N_OWN_MEMORY_ROOM : 0, shift,
+                              gi->lazy_alias, cfg->diagnostics)) {
             O2N_ERR("lazy memory is not available; the game gets the real heap");
         } else {
             if (gi->zalias_probe) {
@@ -3704,6 +3706,16 @@ int o2n_boot(const O2nConfig *cfg, const O2nGameInfo *gi, const char *game,
                 }
             }
             o2n_commit_large_pages(gi->lazy_block_free_mib);
+            if (gi->own_memory_lazy) {
+                uint64_t *bits = calloc(o2n_own_words(g_o2n_gate.lazy_cap), sizeof(uint64_t));
+                if (!o2n_gate_own_lazy(bits)) {
+                    free(bits);
+                    FAIL("own_memory_lazy: no memory for its page list");
+                }
+                O2N_INFO("own memory: what the game maps itself is lazy memory (own_memory_lazy): "
+                         "its alias region is 0x%lx+0x%lx",
+                         (unsigned long)g_o2n_gate.lazy_base, (unsigned long)g_o2n_gate.lazy_cap);
+            }
         }
     } else {
         O2N_INFO("memory = real: the game gets the real heap");

@@ -404,7 +404,8 @@ static uint32_t tls_inside(uint64_t base, uint64_t size, uint64_t *first)
     return n;
 }
 
-static bool start(uint64_t heap_size, uint32_t chunk_shift, bool aliased, bool diagnostics)
+static bool start(uint64_t heap_size, uint64_t room, uint32_t chunk_shift, bool aliased,
+                  bool diagnostics)
 {
     uint64_t sr_total = info(InfoType_SystemResourceSizeTotal);
     uint64_t sr_used = info(InfoType_SystemResourceSizeUsed);
@@ -421,11 +422,11 @@ static bool start(uint64_t heap_size, uint32_t chunk_shift, bool aliased, bool d
         return false;
     }
     uint64_t alias_end = alias + alias_size;
-    uint64_t base = (alias_end - O2N_ALIGN_UP(heap_size, HEAP_ALIGN)) & ~(HEAP_ALIGN - 1);
+    uint64_t base = (alias_end - O2N_ALIGN_UP(room, HEAP_ALIGN)) & ~(HEAP_ALIGN - 1);
     uint64_t cap = alias_end - base;
     if (!alias_size || base < alias || cap > alias_size / 2) {
         O2N_ERR("lazy memory: a %lu MiB heap does not fit the alias region",
-                (unsigned long)(heap_size >> 20));
+                (unsigned long)(room >> 20));
         return false;
     }
     MemoryInfo mi;
@@ -516,7 +517,7 @@ static bool start(uint64_t heap_size, uint32_t chunk_shift, bool aliased, bool d
             virtmemRemoveReservation(rg);
             virtmemUnlock();
             O2N_ERR("lazy memory: self-test failed with the heap aliased; trying without");
-            return start(heap_size, chunk_shift, false, diagnostics);
+            return start(heap_size, room, chunk_shift, false, diagnostics);
         }
         O2N_ERR("lazy memory: self-test failed; not used");
         return false;
@@ -652,9 +653,11 @@ void o2n_commit_page_probe(void)
              (unsigned long)(armTicksToNs(armGetSystemTick() - t0) / 1000000));
 }
 
-bool o2n_commit_start(uint64_t heap_size, uint32_t chunk_shift, bool aliased, bool diagnostics)
+bool o2n_commit_start(uint64_t heap_size, uint64_t room, uint32_t chunk_shift, bool aliased,
+                      bool diagnostics)
 {
-    return start(heap_size, chunk_shift, aliased, diagnostics);
+    return start(heap_size, room > heap_size ? room : heap_size, chunk_shift, aliased,
+                 diagnostics);
 }
 
 /* Memory states, by svcQueryMemory type (low byte). */

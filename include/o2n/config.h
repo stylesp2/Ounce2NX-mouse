@@ -510,6 +510,10 @@ typedef struct {
     /* lazy_alias = on | off (default on): the lazy heap as code-memory
        aliases (o2n/heapalias.h). */
     bool lazy_alias;
+    /* own_memory_lazy = on | off (default off): a game that maps its memory
+       itself gets it from the lazy heap's range, with its reclaim and RAM
+       compression (o2n/ownheap.h). With memory = lazy. */
+    bool own_memory_lazy;
     /* lazy_block_free_mib (0..4096, default 0): the first touch in 2 MiB of
        the heap with nothing mapped maps all of it, in one large page, while
        at least this much memory is free (o2n/commit.h, Blocks); 0: only the
