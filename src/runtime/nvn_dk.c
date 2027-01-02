@@ -11417,6 +11417,19 @@ static void bind_program(NvnQueueHost *q, const RecProgram *r)
         rs->gs_check = 1;
         rs->gready = 0;
     }
+    if (!r->prog) {
+        /* No program for these stages: they are turned off (deko3d leaves the
+           vertex stage on, and a draw without one is skipped). Otherwise the
+           tessellation or geometry stage of the program before stays on, and
+           the GPU drops every draw that is not of patches from then on. */
+        if (mask & DkStageFlag_GraphicsMask) {
+            dkCmdBufBindShaders(q->cb, mask & DkStageFlag_GraphicsMask, NULL, 0);
+        }
+        if (mask & DkStageFlag_Geometry) {
+            rs->gs_off = 0;
+        }
+        return;
+    }
     NvnProgHost *p = nvn_prog_host(r->prog);
     if (!p || !prog_load(p)) {
         return;
