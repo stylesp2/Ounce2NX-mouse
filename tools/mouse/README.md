@@ -72,7 +72,7 @@ What the latest changes did in that level:
 |---|---|---|
 | Free memory | runs out, crash | about 500 MiB, never below 270 |
 | Sound thread, time per picture, first 8 minutes | 24 to 29 ms | 18 to 22 ms |
-| Sound output ran dry | up to 3014 times in 15 minutes and more | never in 8 minutes |
+| Sound output ran dry | up to 3014 times in 15 minutes and more | never in 37 minutes |
 
 The sound thread's work grows with the time spent in a level. Should a very long
 stay there make the sound crackle again, load the last save.
@@ -84,6 +84,9 @@ stay there make the sound crackle again, load the last save.
 - the VP9 decoder's functions under an older SDK's names (`src/runtime/vdec.c`)
 - file reads into uncached GPU memory (`src/runtime/romfs_io.c`)
 - a pause of a thread that the runtime has paused itself (`src/runtime/gate.c`)
+- shader stages that a game turns off with an empty program are turned off: the
+  whip's rope left tessellation on, and the picture froze (`bind_program` in
+  `src/runtime/nvn_dk.c`)
 - the memory that the game maps itself as lazy memory, so that it can be
   compressed (`own_memory_lazy`, `src/common/ownheap.c`, `src/runtime/gate.c`)
 - up to 4096 ranges in an overlay pack (`include/o2n/romfs.h`)

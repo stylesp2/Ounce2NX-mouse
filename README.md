@@ -27,6 +27,7 @@ This is a fork of [traumzip/Ounce2NX](https://github.com/traumzip/Ounce2NX)
 |---|---|
 | Menu, intro levels, several more levels, hub, level map | work |
 | Safe minigames, videos, sound | work |
+| Whip and swinging | work, the picture no longer freezes |
 | Long sessions with deaths and level changes | work, no more out-of-memory crashes seen |
 | Picture | 3D world in 800x450, text and menus in 1280x720, no shadows from lights |
 | Speed with the CPU at 1785 and the GPU at 614 MHz | a big late level: 30 fps nearly all the time |
